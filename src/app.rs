@@ -200,11 +200,23 @@ impl cosmic::Application for AirPodsApplet {
     }
 
     fn view(&self) -> Element<'_, Self::Message> {
+        if self.connected_device.is_none() && self.config.hide_when_disconnected {
+            return self
+                .core
+                .applet
+                .autosize_window(
+                    widget::Space::new()
+                        .width(Length::Fixed(1.0))
+                        .height(Length::Fixed(1.0)),
+                )
+                .into();
+        }
+
         let is_horizontal = self.core.applet.is_horizontal();
         let icon_size = self.core.applet.suggested_size(true).0;
         let icon = self.airpods_icon(icon_size);
 
-        let content: Element<'_, Message> = if let Some(_device) = &self.connected_device {
+        let content: Element<'_, Message> = if self.connected_device.is_some() {
             let label = match self.battery.panel_percentage() {
                 Some(pct) => format!("{pct}%"),
                 None => "…".to_owned(),
@@ -225,19 +237,26 @@ impl cosmic::Application for AirPodsApplet {
                     .push(widget::text::caption(label))
                     .into()
             }
-        } else if self.config.hide_when_disconnected {
-            // Keep a minimal clickable target so settings remain reachable.
-            widget::Space::new().width(6).height(6).into()
         } else {
             icon.into()
         };
 
+        let (major, minor) = self.core.applet.suggested_padding(true);
+        let padding = if is_horizontal {
+            [minor, major]
+        } else {
+            [major, minor]
+        };
+
         let button = widget::button::custom(content)
-            .padding(self.core.applet.suggested_padding(true).0)
+            .padding(padding)
             .class(cosmic::theme::Button::AppletIcon)
             .on_press(Message::TogglePopup);
 
-        widget::container(button).align_y(Alignment::Center).into()
+        self.core
+            .applet
+            .autosize_window(widget::container(button).align_y(Alignment::Center))
+            .into()
     }
 
     fn view_window(&self, _id: Id) -> Element<'_, Self::Message> {
@@ -290,7 +309,7 @@ impl cosmic::Application for AirPodsApplet {
                 widget::toggler(self.config.auto_pause_enabled).on_toggle(Message::ToggleAutoPause),
             ))
             .add(widget::settings::item(
-                "Minimize when disconnected",
+                "Hide when disconnected",
                 widget::toggler(self.config.hide_when_disconnected)
                     .on_toggle(Message::ToggleHideWhenDisconnected),
             ));

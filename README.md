@@ -13,7 +13,7 @@ It displays your active battery percentage directly in the COSMIC panel, opens a
   - Separate battery bars and percentages for **Left**, **Right**, and **Case** (with charging indicator `⚡`).
   - Ear-detection status summary (*Both AirPods in ear*, *One AirPod in ear*, *Out of ear*).
   - **Noise Control** mode switcher (*Off*, *Transparency*, *Adaptive*, *ANC*).
-  - Persistent toggles for **In-ear auto-pause** and **Minimize when disconnected** (stored via `cosmic-config`).
+  - Persistent toggles for **In-ear auto-pause** and **Hide when disconnected** (stored via `cosmic-config`).
 - **Smart Auto-Pause / Auto-Resume:**
   - Uses AACP ear-detection notifications over Bluetooth L2CAP (`PSM 0x1001`).
   - Pauses only currently playing MPRIS media players when you take an AirPod out, and resumes only those players when you put it back in.
