@@ -1,4 +1,4 @@
-# cosmic-airpods
+# Airpods-Applet
 
 [![Release](https://img.shields.io/github/v/release/Ice447/Airpods-Applet?include_prereleases&label=Release&color=007ec6)](https://github.com/Ice447/Airpods-Applet/releases)
 ![Linux](https://img.shields.io/badge/Linux-Desktop-3ddc84?logo=linux&logoColor=white)
