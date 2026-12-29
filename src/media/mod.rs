@@ -34,8 +34,14 @@ impl AutoPauseState {
         self.paused_by_us.clear();
     }
 
-    pub fn record_paused_players(&mut self, players: Vec<String>) {
-        self.paused_by_us = players;
+    /// Records newly paused players without overwriting players that were
+    /// already paused on an earlier transition (e.g. `2 -> 1` followed by `1 -> 0`).
+    pub fn merge_paused_players(&mut self, players: Vec<String>) {
+        for player in players {
+            if !self.paused_by_us.contains(&player) {
+                self.paused_by_us.push(player);
+            }
+        }
     }
 
     pub fn take_paused_players(&mut self) -> Vec<String> {
@@ -201,7 +207,7 @@ mod tests {
             state.on_ear_detection(detection(EarPlacement::OutOfEar, EarPlacement::InEar), true),
             MediaAction::PauseActive
         );
-        state.record_paused_players(vec!["org.mpris.MediaPlayer2.spotify".to_owned()]);
+        state.merge_paused_players(vec!["org.mpris.MediaPlayer2.spotify".to_owned()]);
 
         // Reinserting resumes the tracked player.
         assert_eq!(
@@ -218,7 +224,74 @@ mod tests {
             state.on_ear_detection(detection(EarPlacement::InCase, EarPlacement::InCase), true),
             MediaAction::PauseActive
         );
-        state.record_paused_players(Vec::new());
+        state.merge_paused_players(Vec::new());
+        assert_eq!(
+            state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::InEar), true),
+            MediaAction::None
+        );
+    }
+
+    #[test]
+    fn preserves_paused_players_across_sequential_removal_and_simultaneous_reinsert() {
+        let mut state = AutoPauseState::default();
+        state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::InEar), true);
+
+        // First bud out (2 -> 1) pauses Spotify and tracks it.
+        assert_eq!(
+            state.on_ear_detection(detection(EarPlacement::OutOfEar, EarPlacement::InEar), true),
+            MediaAction::PauseActive
+        );
+        state.merge_paused_players(vec!["org.mpris.MediaPlayer2.spotify".to_owned()]);
+
+        // Second bud out (1 -> 0) finds nothing playing; must NOT wipe Spotify.
+        assert_eq!(
+            state.on_ear_detection(
+                detection(EarPlacement::OutOfEar, EarPlacement::OutOfEar),
+                true
+            ),
+            MediaAction::PauseActive
+        );
+        state.merge_paused_players(Vec::new());
+
+        // Putting both back in simultaneously (0 -> 2) must resume Spotify.
+        assert_eq!(
+            state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::InEar), true),
+            MediaAction::ResumePaused
+        );
+        assert_eq!(
+            state.take_paused_players(),
+            vec!["org.mpris.MediaPlayer2.spotify".to_owned()]
+        );
+    }
+
+    #[test]
+    fn sequential_reinsert_resumes_once_and_deduplicates_players() {
+        let mut state = AutoPauseState::default();
+        state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::InEar), true);
+
+        assert_eq!(
+            state.on_ear_detection(
+                detection(EarPlacement::OutOfEar, EarPlacement::OutOfEar),
+                true
+            ),
+            MediaAction::PauseActive
+        );
+        state.merge_paused_players(vec![
+            "org.mpris.MediaPlayer2.spotify".to_owned(),
+            "org.mpris.MediaPlayer2.spotify".to_owned(),
+        ]);
+
+        // First bud reinserted (0 -> 1) resumes and clears tracked list.
+        assert_eq!(
+            state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::OutOfEar), true),
+            MediaAction::ResumePaused
+        );
+        assert_eq!(
+            state.take_paused_players(),
+            vec!["org.mpris.MediaPlayer2.spotify".to_owned()]
+        );
+
+        // Second bud reinserted (1 -> 2) does not double-resume.
         assert_eq!(
             state.on_ear_detection(detection(EarPlacement::InEar, EarPlacement::InEar), true),
             MediaAction::None

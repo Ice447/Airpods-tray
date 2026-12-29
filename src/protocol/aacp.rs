@@ -284,6 +284,17 @@ pub fn build_noise_control_command(mode: NoiseControlMode) -> Vec<u8> {
     build_control_command(control_ids::LISTENING_MODE, &[mode as u8])
 }
 
+/// Enables or disables the `Off` listening mode option (`0x34`).
+///
+/// AirPods Pro 2 firmware ignores `ListeningMode::Off` unless this setting is
+/// enabled (`0x01`) first.
+pub fn build_allow_off_command(allow: bool) -> Vec<u8> {
+    build_control_command(
+        control_ids::ALLOW_OFF_OPTION,
+        &[if allow { 0x01 } else { 0x02 }],
+    )
+}
+
 /// Parses a single raw AACP L2CAP packet into a typed event.
 ///
 /// Returns `None` for non-AACP headers, unknown opcodes, or malformed/truncated
@@ -494,6 +505,24 @@ mod tests {
         assert_eq!(
             parse_packet(&cmd),
             Some(AacpEvent::NoiseControl(NoiseControlMode::NoiseCancellation))
+        );
+    }
+
+    #[test]
+    fn parses_and_builds_allow_off_command() {
+        let enable = build_allow_off_command(true);
+        assert_eq!(
+            enable,
+            vec![
+                0x04, 0x00, 0x04, 0x00, 0x09, 0x00, 0x34, 0x01, 0x00, 0x00, 0x00
+            ]
+        );
+        assert_eq!(parse_packet(&enable), Some(AacpEvent::AllowOffOption(true)));
+
+        let disable = build_allow_off_command(false);
+        assert_eq!(
+            parse_packet(&disable),
+            Some(AacpEvent::AllowOffOption(false))
         );
     }
 

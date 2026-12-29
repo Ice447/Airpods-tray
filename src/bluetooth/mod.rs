@@ -167,8 +167,14 @@ async fn run_session(
             maybe_cmd = cmd_rx.recv() => {
                 match maybe_cmd {
                     Some(BluetoothCommand::SetNoiseControl(mode)) => {
+                        info!(?mode, "sending noise control command");
+                        if mode == NoiseControlMode::Off {
+                            // AirPods Pro 2 ignore ListeningMode::Off unless AllowOffOption (0x34) is enabled.
+                            let allow_off = aacp::build_allow_off_command(true);
+                            socket.send(&allow_off).await?;
+                            sleep(Duration::from_millis(100)).await;
+                        }
                         let packet = aacp::build_noise_control_command(mode);
-                        debug!(?mode, "sending noise control command");
                         socket.send(&packet).await?;
                     }
                     None => {

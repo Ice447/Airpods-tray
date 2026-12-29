@@ -25,7 +25,6 @@ struct DaemonState {
     battery: BatteryInfo,
     ear_detection: Option<EarDetection>,
     noise_control: Option<NoiseControlMode>,
-    allow_off_option: bool,
     auto_pause: AutoPauseState,
 }
 
@@ -37,7 +36,6 @@ impl DaemonState {
             battery: BatteryInfo::default(),
             ear_detection: None,
             noise_control: None,
-            allow_off_option: true,
             auto_pause: AutoPauseState::default(),
         }
     }
@@ -57,7 +55,6 @@ impl DaemonState {
                 battery: self.battery,
                 ear_detection: self.ear_detection,
                 noise_control: self.noise_control,
-                allow_off_option: self.allow_off_option,
                 auto_pause_enabled: self.config.auto_pause_enabled,
             }),
             None => TrayUpdate::Disconnected,
@@ -156,8 +153,8 @@ async fn main() {
                 }
             }
             Some(players) = paused_rx.recv() => {
-                debug!(count = players.len(), "recorded players paused by daemon");
-                state.auto_pause.record_paused_players(players);
+                debug!(count = players.len(), "merging players paused by daemon");
+                state.auto_pause.merge_paused_players(players);
             }
             _ = sigterm.recv() => {
                 info!("received SIGTERM; shutting down");
@@ -228,8 +225,7 @@ async fn handle_bluetooth_event(
                 send_tray_update(tray_update_tx, state.tray_update());
             }
             AacpEvent::AllowOffOption(allow) => {
-                state.allow_off_option = allow;
-                send_tray_update(tray_update_tx, state.tray_update());
+                debug!(allow, "AirPods AllowOffOption state updated");
             }
         },
     }

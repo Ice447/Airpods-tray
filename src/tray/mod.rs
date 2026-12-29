@@ -22,7 +22,6 @@ pub struct TraySnapshot {
     pub battery: BatteryInfo,
     pub ear_detection: Option<EarDetection>,
     pub noise_control: Option<NoiseControlMode>,
-    pub allow_off_option: bool,
     pub auto_pause_enabled: bool,
 }
 
@@ -187,12 +186,10 @@ impl Tray for AirPodsTray {
         }
 
         // Only show Noise Control on models that report a listening mode
-        // (e.g. AirPods Pro 1/2, AirPods 4 ANC, AirPods Max).
+        // (e.g. AirPods Pro 1/2, AirPods 4 ANC, AirPods Max). `Off` stays
+        // selectable because selecting it automatically unlocks AllowOffOption.
         if let Some(current_mode) = self.snapshot.noise_control {
-            let modes: Vec<NoiseControlMode> = NoiseControlMode::ALL
-                .into_iter()
-                .filter(|&mode| mode != NoiseControlMode::Off || self.snapshot.allow_off_option)
-                .collect();
+            let modes: Vec<NoiseControlMode> = NoiseControlMode::ALL.to_vec();
 
             let selected_mode = modes.iter().position(|&m| m == current_mode).unwrap_or(0);
 
