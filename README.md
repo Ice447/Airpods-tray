@@ -35,18 +35,14 @@ Only **AirPods Pro 2** has been tested directly. Other models are currently **un
 
 ---
 
-## Build & Install (RPM)
+## Installation
 
-### 1. Prerequisites
+### Fedora (RPM)
 
 ```bash
 sudo dnf install rust cargo gcc
 cargo install cargo-generate-rpm
-```
 
-### 2. Build & Install the RPM
-
-```bash
 cargo build --release
 cargo generate-rpm
 sudo dnf install ./target/generate-rpm/cosmic-airpods-*.rpm
@@ -54,10 +50,45 @@ sudo dnf install ./target/generate-rpm/cosmic-airpods-*.rpm
 
 Autostart is registered via `/etc/xdg/autostart/` and can be managed or disabled anytime in your desktop environment's Startup Applications settings.
 
-### Uninstall
+Uninstall:
 
 ```bash
 sudo dnf remove cosmic-airpods
+```
+
+### Other Distros (Build from Source)
+
+Requires `gcc` and a recent Rust toolchain (edition 2024, recommended via [rustup.rs](https://rustup.rs/)). Example on Ubuntu / Debian / Pop!_OS:
+
+```bash
+sudo apt install git gcc curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+```
+
+Build and install locally (including XDG autostart):
+
+```bash
+cargo build --release
+
+install -Dm0755 target/release/cosmic-airpods ~/.local/bin/cosmic-airpods
+install -Dm0644 resources/icons/io.github.ice.CosmicAirpods.svg ~/.local/share/icons/hicolor/scalable/apps/io.github.ice.CosmicAirpods.svg
+
+mkdir -p ~/.local/share/applications ~/.config/autostart
+sed "s|^Exec=.*|Exec=$HOME/.local/bin/cosmic-airpods|" resources/io.github.ice.CosmicAirpods.desktop \
+  > ~/.local/share/applications/io.github.ice.CosmicAirpods.desktop
+sed "s|^Exec=.*|Exec=$HOME/.local/bin/cosmic-airpods|" resources/io.github.ice.CosmicAirpods.autostart.desktop \
+  > ~/.config/autostart/io.github.ice.CosmicAirpods.desktop
+```
+
+Uninstall:
+
+```bash
+pkill -x cosmic-airpods || true
+rm -f ~/.local/bin/cosmic-airpods \
+      ~/.local/share/applications/io.github.ice.CosmicAirpods.desktop \
+      ~/.local/share/icons/hicolor/scalable/apps/io.github.ice.CosmicAirpods.svg \
+      ~/.config/autostart/io.github.ice.CosmicAirpods.desktop
 ```
 
 ---
