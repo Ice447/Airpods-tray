@@ -17,6 +17,10 @@ build-release *args:
 build-rpm: build-release
     cargo generate-rpm
 
+# Build a DEB package using cargo-deb
+build-deb: build-release
+    cargo deb
+
 # Run formatting, clippy (warnings as errors), and unit tests
 check:
     cargo fmt --check

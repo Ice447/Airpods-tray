@@ -33,3 +33,17 @@ assets = [
 
 [package.metadata.generate-rpm.requires]
 bluez = "*"
+
+[package.metadata.deb]
+license-file = ["LICENSE", "0"]
+section = "sound"
+priority = "optional"
+depends = "$auto, bluez"
+conf-files = ["/etc/xdg/autostart/io.github.ice.CosmicAirpods.desktop"]
+assets = [
+    ["target/release/cosmic-airpods", "usr/bin/cosmic-airpods", "755"],
+    ["resources/io.github.ice.CosmicAirpods.desktop", "usr/share/applications/io.github.ice.CosmicAirpods.desktop", "644"],
+    ["resources/icons/io.github.ice.CosmicAirpods.svg", "usr/share/icons/hicolor/scalable/apps/io.github.ice.CosmicAirpods.svg", "644"],
+    ["resources/io.github.ice.CosmicAirpods.autostart.desktop", "etc/xdg/autostart/io.github.ice.CosmicAirpods.desktop", "644"],
+    ["README.md", "usr/share/doc/cosmic-airpods/README.md", "644"],
+]
