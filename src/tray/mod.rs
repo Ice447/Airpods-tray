@@ -35,7 +35,16 @@ impl TraySnapshot {
         }
     }
 
+    fn is_single_headphone(&self) -> bool {
+        self.battery.left.is_none()
+            && self.battery.right.is_none()
+            && self.battery.headphone.is_some()
+    }
+
     fn summary_line(&self) -> String {
+        if self.is_single_headphone() {
+            return format!("Battery: {}", Self::format_battery(self.battery.headphone));
+        }
         format!(
             "L: {} · R: {} · Case: {}",
             Self::format_battery(self.battery.left),
@@ -56,6 +65,10 @@ impl TraySnapshot {
     fn any_bud_charging(&self) -> bool {
         self.battery.left.is_some_and(|b| b.state.is_charging())
             || self.battery.right.is_some_and(|b| b.state.is_charging())
+            || self
+                .battery
+                .headphone
+                .is_some_and(|b| b.state.is_charging())
     }
 }
 
@@ -115,26 +128,7 @@ impl Tray for AirPodsTray {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let modes: Vec<NoiseControlMode> = NoiseControlMode::ALL
-            .into_iter()
-            .filter(|&mode| mode != NoiseControlMode::Off || self.snapshot.allow_off_option)
-            .collect();
-
-        let selected_mode = self
-            .snapshot
-            .noise_control
-            .and_then(|current| modes.iter().position(|&m| m == current))
-            .unwrap_or(0);
-
-        let radio_options: Vec<RadioItem> = modes
-            .iter()
-            .map(|mode| RadioItem {
-                label: mode.label().to_owned(),
-                ..Default::default()
-            })
-            .collect();
-
-        vec![
+        let mut items: Vec<MenuItem<Self>> = vec![
             StandardItem {
                 label: self.snapshot.header_line(),
                 enabled: false,
@@ -142,45 +136,91 @@ impl Tray for AirPodsTray {
             }
             .into(),
             MenuItem::Separator,
-            StandardItem {
-                label: format!(
-                    "Left: {}",
-                    TraySnapshot::format_battery(self.snapshot.battery.left)
-                ),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: format!(
-                    "Right: {}",
-                    TraySnapshot::format_battery(self.snapshot.battery.right)
-                ),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
-                label: format!(
-                    "Case: {}",
-                    TraySnapshot::format_battery(self.snapshot.battery.case)
-                ),
-                enabled: false,
-                ..Default::default()
-            }
-            .into(),
-            MenuItem::Separator,
-            RadioGroup {
-                selected: selected_mode,
-                options: radio_options,
-                select: Box::new(move |tray: &mut Self, idx: usize| {
-                    if let Some(&mode) = modes.get(idx) {
-                        let _ = tray.action_tx.send(TrayAction::SetNoiseControl(mode));
-                    }
-                }),
-            }
-            .into(),
-            MenuItem::Separator,
+        ];
+
+        if self.snapshot.is_single_headphone() {
+            items.push(
+                StandardItem {
+                    label: format!(
+                        "Battery: {}",
+                        TraySnapshot::format_battery(self.snapshot.battery.headphone)
+                    ),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
+        } else {
+            items.push(
+                StandardItem {
+                    label: format!(
+                        "Left: {}",
+                        TraySnapshot::format_battery(self.snapshot.battery.left)
+                    ),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
+            items.push(
+                StandardItem {
+                    label: format!(
+                        "Right: {}",
+                        TraySnapshot::format_battery(self.snapshot.battery.right)
+                    ),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
+            items.push(
+                StandardItem {
+                    label: format!(
+                        "Case: {}",
+                        TraySnapshot::format_battery(self.snapshot.battery.case)
+                    ),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+
+        // Only show Noise Control on models that report a listening mode
+        // (e.g. AirPods Pro 1/2, AirPods 4 ANC, AirPods Max).
+        if let Some(current_mode) = self.snapshot.noise_control {
+            let modes: Vec<NoiseControlMode> = NoiseControlMode::ALL
+                .into_iter()
+                .filter(|&mode| mode != NoiseControlMode::Off || self.snapshot.allow_off_option)
+                .collect();
+
+            let selected_mode = modes.iter().position(|&m| m == current_mode).unwrap_or(0);
+
+            let radio_options: Vec<RadioItem> = modes
+                .iter()
+                .map(|mode| RadioItem {
+                    label: mode.label().to_owned(),
+                    ..Default::default()
+                })
+                .collect();
+
+            items.push(MenuItem::Separator);
+            items.push(
+                RadioGroup {
+                    selected: selected_mode,
+                    options: radio_options,
+                    select: Box::new(move |tray: &mut Self, idx: usize| {
+                        if let Some(&mode) = modes.get(idx) {
+                            let _ = tray.action_tx.send(TrayAction::SetNoiseControl(mode));
+                        }
+                    }),
+                }
+                .into(),
+            );
+        }
+
+        items.push(MenuItem::Separator);
+        items.push(
             CheckmarkItem {
                 label: "In-Ear Auto-Pause".to_owned(),
                 checked: self.snapshot.auto_pause_enabled,
@@ -191,7 +231,9 @@ impl Tray for AirPodsTray {
                 ..Default::default()
             }
             .into(),
-            MenuItem::Separator,
+        );
+        items.push(MenuItem::Separator);
+        items.push(
             StandardItem {
                 label: "Quit".to_owned(),
                 activate: Box::new(|tray: &mut Self| {
@@ -200,7 +242,9 @@ impl Tray for AirPodsTray {
                 ..Default::default()
             }
             .into(),
-        ]
+        );
+
+        items
     }
 }
 

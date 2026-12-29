@@ -27,6 +27,24 @@ When your AirPods are **disconnected**, the tray icon unregisters completely so 
 
 ---
 
+## Compatibility
+
+> **Note:** Only **AirPods Pro 2** has been tested directly. Other models rely on the shared Apple AACP protocol (based on LibrePods) and are currently **untested**.
+
+| Model | Status | Battery | In-Ear Auto-Pause | Noise Control |
+| :--- | :--- | :--- | :--- | :--- |
+| **AirPods Pro 2 (Lightning / USB-C)** | **Tested** | L / R / Case | Yes | Off, Transp., Adaptive, ANC |
+| **AirPods Pro 1** | Untested (expected) | L / R / Case | Expected | Off, Transp., ANC *(no Adaptive)* |
+| **AirPods 4 (ANC)** | Untested (expected) | L / R / Case | Expected | Off, Transp., Adaptive, ANC |
+| **AirPods 4 / 3** | Untested (expected) | L / R / Case | Expected | N/A *(no ANC hardware)* |
+| **AirPods 2** | Untested (partial) | L / R / Case *(basic)* | Limited | N/A *(no ANC hardware)* |
+| **AirPods Max** | Untested (expected) | Single battery | Expected *(head detection)* | Off, Transp., ANC *(no Adaptive)* |
+| **AirPods 1** | Untested (limited) | Limited / older firmware | Limited | N/A |
+
+Non-ANC models automatically omit the Noise Control menu section when no listening mode is reported, and single-battery headsets (such as AirPods Max) display a single `Battery` row.
+
+---
+
 ## Prerequisites
 
 ### Fedora (COSMIC)
