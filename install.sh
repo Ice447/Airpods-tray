@@ -9,29 +9,30 @@ PREFIX="${PREFIX:-${HOME}/.local}"
 BIN_DIR="${PREFIX}/bin"
 APPS_DIR="${PREFIX}/share/applications"
 ICON_DIR="${PREFIX}/share/icons/hicolor/scalable/apps"
-SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/autostart"
+LEGACY_SERVICE_DST="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${APP_NAME}.service"
 WIREPLUMBER_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/wireplumber/wireplumber.conf.d"
 
 BIN_DST="${BIN_DIR}/${APP_NAME}"
 DESKTOP_DST="${APPS_DIR}/${APP_ID}.desktop"
 ICON_DST="${ICON_DIR}/${APP_ID}.svg"
-SERVICE_DST="${SYSTEMD_USER_DIR}/${APP_NAME}.service"
+AUTOSTART_DST="${AUTOSTART_DIR}/${APP_ID}.desktop"
 WIREPLUMBER_DST="${WIREPLUMBER_DIR}/51-bluez-avrcp.conf"
 
 MODE="install"
 INSTALL_WIREPLUMBER=1
-ENABLE_SERVICE=1
+ENABLE_AUTOSTART=1
 
 usage() {
     cat <<EOF
 Usage: ./install.sh [OPTIONS]
 
-Build and install ${APP_NAME} into \${PREFIX:-~/.local} as a systemd user service.
+Build and install ${APP_NAME} into \${PREFIX:-~/.local} with XDG autostart.
 
 Options:
   --skip-wireplumber  Do not install or restart the WirePlumber AVRCP config
-  --no-service        Install files without enabling/starting the user service
-  --uninstall         Stop/disable the service and remove installed files
+  --no-autostart      Install files without adding an autostart entry or starting now
+  --uninstall         Stop the app and remove installed files
   -h, --help          Show this help message
 EOF
 }
@@ -44,8 +45,8 @@ for arg in "$@"; do
         --skip-wireplumber)
             INSTALL_WIREPLUMBER=0
             ;;
-        --no-service)
-            ENABLE_SERVICE=0
+        --no-autostart)
+            ENABLE_AUTOSTART=0
             ;;
         -h|--help)
             usage
@@ -66,6 +67,29 @@ update_desktop_caches() {
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "${APPS_DIR}" >/dev/null 2>&1 || true
     fi
+}
+
+cleanup_legacy_service() {
+    if [[ -e "${LEGACY_SERVICE_DST}" ]]; then
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user disable --now "${APP_NAME}.service" >/dev/null 2>&1 || true
+        fi
+        rm -f "${LEGACY_SERVICE_DST}"
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user daemon-reload >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+write_desktop_entry() {
+    local dst="$1"
+    local is_autostart="$2"
+    mkdir -p "$(dirname -- "${dst}")"
+    sed "s|^Exec=.*|Exec=${BIN_DST}|" "${SCRIPT_DIR}/resources/${APP_ID}.desktop" > "${dst}"
+    if [[ "${is_autostart}" -eq 1 ]]; then
+        printf 'X-GNOME-Autostart-enabled=true\n' >> "${dst}"
+    fi
+    chmod 0644 "${dst}"
 }
 
 check_bluez_config() {
@@ -91,17 +115,12 @@ EOF
 
 if [[ "${MODE}" == "uninstall" ]]; then
     echo "Uninstalling ${APP_NAME}..."
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl --user disable --now "${APP_NAME}.service" >/dev/null 2>&1 || true
-    fi
+    cleanup_legacy_service
     pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
-    rm -f "${BIN_DST}" "${DESKTOP_DST}" "${ICON_DST}" "${SERVICE_DST}"
-    if command -v systemctl >/dev/null 2>&1; then
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
-    fi
+    rm -f "${BIN_DST}" "${DESKTOP_DST}" "${ICON_DST}" "${AUTOSTART_DST}"
     update_desktop_caches
     cat <<EOF
-Removed ${APP_NAME} binary, desktop entry, icon, and systemd user unit.
+Removed ${APP_NAME} binary, desktop entry, icon, and autostart entry.
 
 Optional manual cleanup (left untouched to avoid changing shared audio/BT settings):
   rm -f "${WIREPLUMBER_DST}" && systemctl --user restart wireplumber
@@ -127,10 +146,10 @@ echo "Building ${APP_NAME} (release)..."
 cargo build --release --manifest-path "${SCRIPT_DIR}/Cargo.toml"
 
 echo "Installing files into ${PREFIX}..."
+cleanup_legacy_service
 install -Dm0755 "${SCRIPT_DIR}/target/release/${APP_NAME}" "${BIN_DST}"
-install -Dm0644 "${SCRIPT_DIR}/resources/${APP_ID}.desktop" "${DESKTOP_DST}"
+write_desktop_entry "${DESKTOP_DST}" 0
 install -Dm0644 "${SCRIPT_DIR}/resources/icons/${APP_ID}.svg" "${ICON_DST}"
-install -Dm0644 "${SCRIPT_DIR}/resources/systemd/${APP_NAME}.service" "${SERVICE_DST}"
 update_desktop_caches
 
 if [[ "${INSTALL_WIREPLUMBER}" -eq 1 ]]; then
@@ -147,21 +166,17 @@ else
     echo "Skipping WirePlumber AVRCP config (--skip-wireplumber)."
 fi
 
-if [[ "${ENABLE_SERVICE}" -eq 1 ]]; then
-    if command -v systemctl >/dev/null 2>&1; then
-        # Stop any stray non-systemd instance before handing lifecycle to systemd.
-        if ! systemctl --user is-active --quiet "${APP_NAME}.service"; then
-            pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
-        fi
-        systemctl --user daemon-reload
-        systemctl --user enable "${APP_NAME}.service"
-        systemctl --user restart "${APP_NAME}.service"
-        echo "OK: ${APP_NAME}.service enabled and started."
-    else
-        echo "Note: systemctl not found. Start manually with: ${BIN_DST}"
-    fi
+if [[ "${ENABLE_AUTOSTART}" -eq 1 ]]; then
+    write_desktop_entry "${AUTOSTART_DST}" 1
+    echo "OK: Autostart entry installed at ${AUTOSTART_DST}."
+
+    pkill -x "${APP_NAME}" >/dev/null 2>&1 || true
+    sleep 0.5
+    nohup "${BIN_DST}" >/dev/null 2>&1 </dev/null &
+    disown
+    echo "OK: ${APP_NAME} started in the background."
 else
-    echo "Skipping systemd service activation (--no-service)."
+    echo "Skipping autostart entry and background launch (--no-autostart)."
 fi
 
 check_bluez_config
@@ -172,4 +187,4 @@ if [[ ":${PATH}:" != *":${BIN_DIR}:"* ]]; then
 fi
 
 echo ""
-echo "Done! Check status anytime with: systemctl --user status ${APP_NAME}.service"
+echo "Done! You can manage autostart in COSMIC Settings -> Applications -> Startup Applications."

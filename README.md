@@ -70,20 +70,16 @@ sudo systemctl restart bluetooth
 ./install.sh
 ```
 
-The script builds and installs the app and sets up the background service. It does not run `sudo` or modify `/etc/bluetooth/main.conf`.
+The script builds and installs the app, adds it to your desktop autostart (`~/.config/autostart/`), and starts it in the background. You can manage or disable autostart anytime under **COSMIC Settings → Applications → Startup Applications**.
+
+The script does not run `sudo` or modify `/etc/bluetooth/main.conf`.
 
 Useful options:
 
 ```bash
 ./install.sh --skip-wireplumber   # Skip optional WirePlumber AVRCP setup
-./install.sh --no-service         # Install without starting/enabling the service
-./install.sh --uninstall          # Remove the app and disable the service
-```
-
-Check the running service anytime:
-
-```bash
-systemctl --user status cosmic-airpods.service
+./install.sh --no-autostart       # Install without adding autostart or launching now
+./install.sh --uninstall          # Remove the app and autostart entry
 ```
 
 ---
