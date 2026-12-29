@@ -1,6 +1,6 @@
 # cosmic-airpods
 
-A lightweight background AirPods tray indicator for the **COSMIC™ desktop** and other Linux desktops with system tray support.
+A lightweight background AirPods tray indicator for Linux desktops with system tray support.
 
 > [!NOTE]
 > **AI Disclaimer:** This project (code, install script, and documentation) was created with the assistance of AI. It was tested on Fedora Linux (COSMIC) with AirPods Pro 2 and is provided **as-is** without warranty under the GPL-3.0-only license. Please review any system configuration changes before applying them.
@@ -14,7 +14,7 @@ A lightweight background AirPods tray indicator for the **COSMIC™ desktop** an
 - Compact menu on left- or right-click with Left, Right, and Case battery levels (including charging status)
 - Noise Control switching (Off, Transparency, Adaptive, ANC)
 - In-Ear Detection with automatic pause and resume
-- COSMIC-style monochrome icon that adapts to Dark and Light themes
+- Minimal monochrome tray icon that adapts to Dark and Light themes
 - Lightweight background service with automatic startup
 
 ---
@@ -70,7 +70,7 @@ sudo systemctl restart bluetooth
 ./install.sh
 ```
 
-The script builds and installs the app, adds it to your desktop autostart (`~/.config/autostart/`), and starts it in the background. You can manage or disable autostart anytime under **COSMIC Settings → Applications → Startup Applications**.
+The script builds and installs the app, adds it to your desktop autostart (`~/.config/autostart/`), and starts it in the background. You can manage or disable autostart anytime in your desktop environment's Startup Applications settings.
 
 The script does not run `sudo` or modify `/etc/bluetooth/main.conf`.
 
