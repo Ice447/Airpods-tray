@@ -6,69 +6,105 @@ use crate::media::{self, AutoPauseState, MediaAction};
 use crate::protocol::aacp::{
     AacpEvent, BatteryInfo, ComponentBattery, EarDetection, NoiseControlMode,
 };
+use crate::tray::{self, TrayAction, TraySnapshot, TrayUpdate};
+use cosmic::Application;
 use cosmic::cosmic_config::{self, CosmicConfigEntry};
-use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
-use cosmic::iced::{Alignment, Length, Limits, Subscription, futures, window::Id};
+use cosmic::iced::keyboard::{self, Key, key::Named};
+use cosmic::iced::{Alignment, Length, Size, Subscription, futures, window};
 use cosmic::prelude::*;
 use cosmic::widget;
 use futures::SinkExt;
 use tokio::sync::mpsc;
 use tracing::{debug, error, warn};
 
-const ICON_SVG: &[u8] =
-    include_bytes!("../resources/icons/io.github.ice.CosmicAppletAirpods-symbolic.svg");
-
-/// Messages emitted by the panel button, popup widgets, and background workers.
+/// Messages emitted by background workers, the tray icon, and the details window.
 #[derive(Debug, Clone)]
 pub enum Message {
-    TogglePopup,
-    PopupClosed(Id),
-    BluetoothReady(mpsc::Sender<BluetoothCommand>),
+    ChannelsReady {
+        bt_cmd_tx: mpsc::Sender<BluetoothCommand>,
+        tray_update_tx: mpsc::Sender<TrayUpdate>,
+    },
     BluetoothEvent(BluetoothEvent),
+    TrayAction(TrayAction),
     PlayersPaused(Vec<String>),
     SetNoiseControl(NoiseControlMode),
     ToggleAutoPause(bool),
-    ToggleHideWhenDisconnected(bool),
     UpdateConfig(Config),
+    WindowClosed(window::Id),
+    CloseDetailsWindow,
 }
 
-/// COSMIC panel applet state model.
-pub struct AirPodsApplet {
+/// Headless COSMIC daemon managing Bluetooth AACP, MPRIS auto-pause, dynamic
+/// tray icon lifecycle, and an on-demand details window.
+pub struct AirPodsDaemon {
     core: cosmic::Core,
-    popup: Option<Id>,
+    details_window: Option<window::Id>,
     config: Config,
     config_context: Option<cosmic_config::Config>,
     bt_cmd_tx: Option<mpsc::Sender<BluetoothCommand>>,
+    tray_update_tx: Option<mpsc::Sender<TrayUpdate>>,
     connected_device: Option<AirPodsDeviceInfo>,
     battery: BatteryInfo,
     ear_detection: Option<EarDetection>,
     noise_control: Option<NoiseControlMode>,
     allow_off_option: bool,
-    last_error: Option<String>,
     auto_pause: AutoPauseState,
 }
 
-impl AirPodsApplet {
+impl AirPodsDaemon {
     fn save_config(&self) {
         if let Some(context) = &self.config_context
             && let Err(err) = self.config.write_entry(context)
         {
-            error!(%err, "failed to persist applet config");
+            error!(%err, "failed to persist config");
         }
     }
 
-    fn airpods_icon(&self, size: u16) -> widget::Icon {
-        widget::icon::from_svg_bytes(ICON_SVG)
-            .symbolic(true)
-            .icon()
-            .size(size)
+    fn sync_tray(&self) {
+        let Some(tx) = &self.tray_update_tx else {
+            return;
+        };
+
+        let update = if let Some(device) = &self.connected_device {
+            TrayUpdate::Active(TraySnapshot {
+                device_name: device.name.clone(),
+                battery: self.battery,
+                noise_control: self.noise_control,
+                allow_off_option: self.allow_off_option,
+                auto_pause_enabled: self.config.auto_pause_enabled,
+            })
+        } else {
+            TrayUpdate::Disconnected
+        };
+
+        if let Err(err) = tx.try_send(update) {
+            warn!(%err, "failed to enqueue tray update");
+        }
+    }
+
+    fn open_or_close_details_window(&mut self) -> Task<cosmic::Action<Message>> {
+        if let Some(id) = self.details_window.take() {
+            return window::close(id);
+        }
+
+        let mut settings = window::Settings {
+            size: Size::new(340.0, 390.0),
+            resizable: false,
+            decorations: true,
+            exit_on_close_request: false,
+            ..Default::default()
+        };
+        settings.platform_specific.application_id = Self::APP_ID.to_owned();
+
+        let (id, task) = window::open(settings);
+        self.details_window = Some(id);
+        task.discard()
     }
 
     fn battery_row<'a>(
         &self,
         label: &'static str,
         reading: Option<ComponentBattery>,
-        subtitle: Option<&'static str>,
     ) -> Element<'a, Message> {
         let level_opt = reading.and_then(ComponentBattery::available_level);
         let value_text = match (level_opt, reading.map(|r| r.state.is_charging())) {
@@ -79,17 +115,9 @@ impl AirPodsApplet {
 
         let progress_value = f32::from(level_opt.unwrap_or(0)) / 100.0;
 
-        let mut title_row = widget::row::with_capacity(2)
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .push(widget::text::body(label));
-        if let Some(sub) = subtitle {
-            title_row = title_row.push(widget::text::caption(sub));
-        }
-
         let header = widget::row::with_capacity(2)
             .align_y(Alignment::Center)
-            .push(title_row.width(Length::Fill))
+            .push(widget::text::body(label).width(Length::Fill))
             .push(widget::text::body(value_text));
 
         widget::column::with_capacity(2)
@@ -136,14 +164,32 @@ impl AirPodsApplet {
             .push(modes_row)
             .into()
     }
+
+    fn set_noise_control(&mut self, mode: NoiseControlMode) -> Task<cosmic::Action<Message>> {
+        self.noise_control = Some(mode);
+        self.sync_tray();
+
+        if let Some(tx) = &self.bt_cmd_tx {
+            let tx = tx.clone();
+            return Task::perform(
+                async move {
+                    if let Err(err) = tx.send(BluetoothCommand::SetNoiseControl(mode)).await {
+                        warn!(%err, "failed to send noise control command");
+                    }
+                },
+                |()| cosmic::Action::None,
+            );
+        }
+        Task::none()
+    }
 }
 
-impl cosmic::Application for AirPodsApplet {
+impl cosmic::Application for AirPodsDaemon {
     type Executor = cosmic::executor::Default;
     type Flags = ();
     type Message = Message;
 
-    const APP_ID: &'static str = "io.github.ice.CosmicAppletAirpods";
+    const APP_ID: &'static str = "io.github.ice.CosmicAirpods";
 
     fn core(&self) -> &cosmic::Core {
         &self.core
@@ -164,7 +210,7 @@ impl cosmic::Application for AirPodsApplet {
                         Ok(cfg) => cfg,
                         Err((errors, cfg)) => {
                             for err in errors {
-                                warn!(%err, "error loading applet config");
+                                warn!(%err, "error loading daemon config");
                             }
                             cfg
                         }
@@ -179,87 +225,32 @@ impl cosmic::Application for AirPodsApplet {
 
         let app = Self {
             core,
-            popup: None,
+            details_window: None,
             config,
             config_context,
             bt_cmd_tx: None,
+            tray_update_tx: None,
             connected_device: None,
             battery: BatteryInfo::default(),
             ear_detection: None,
             noise_control: None,
             allow_off_option: true,
-            last_error: None,
             auto_pause: AutoPauseState::default(),
         };
 
         (app, Task::none())
     }
 
-    fn on_close_requested(&self, id: Id) -> Option<Message> {
-        Some(Message::PopupClosed(id))
+    fn on_close_requested(&self, id: window::Id) -> Option<Message> {
+        Some(Message::WindowClosed(id))
     }
 
     fn view(&self) -> Element<'_, Self::Message> {
-        if self.connected_device.is_none() && self.config.hide_when_disconnected {
-            return self
-                .core
-                .applet
-                .autosize_window(
-                    widget::Space::new()
-                        .width(Length::Fixed(1.0))
-                        .height(Length::Fixed(1.0)),
-                )
-                .into();
-        }
-
-        let is_horizontal = self.core.applet.is_horizontal();
-        let icon_size = self.core.applet.suggested_size(true).0;
-        let icon = self.airpods_icon(icon_size);
-
-        let content: Element<'_, Message> = if self.connected_device.is_some() {
-            let label = match self.battery.panel_percentage() {
-                Some(pct) => format!("{pct}%"),
-                None => "…".to_owned(),
-            };
-
-            if is_horizontal {
-                widget::row::with_capacity(2)
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .push(icon)
-                    .push(widget::text::body(label))
-                    .into()
-            } else {
-                widget::column::with_capacity(2)
-                    .spacing(2)
-                    .align_x(Alignment::Center)
-                    .push(icon)
-                    .push(widget::text::caption(label))
-                    .into()
-            }
-        } else {
-            icon.into()
-        };
-
-        let (major, minor) = self.core.applet.suggested_padding(true);
-        let padding = if is_horizontal {
-            [minor, major]
-        } else {
-            [major, minor]
-        };
-
-        let button = widget::button::custom(content)
-            .padding(padding)
-            .class(cosmic::theme::Button::AppletIcon)
-            .on_press(Message::TogglePopup);
-
-        self.core
-            .applet
-            .autosize_window(widget::container(button).align_y(Alignment::Center))
-            .into()
+        // Headless daemon: no main window is opened.
+        widget::Space::new().into()
     }
 
-    fn view_window(&self, _id: Id) -> Element<'_, Self::Message> {
+    fn view_window(&self, _id: window::Id) -> Element<'_, Self::Message> {
         let (title, status_text) = match &self.connected_device {
             Some(device) => (
                 device.name.clone(),
@@ -273,18 +264,19 @@ impl cosmic::Application for AirPodsApplet {
             .push(widget::text::title4(title))
             .push(widget::text::caption(status_text));
 
-        let mut col = widget::column::with_capacity(8)
+        let mut col = widget::column::with_capacity(7)
             .spacing(12)
-            .padding([12, 16])
+            .padding([16, 20])
+            .width(Length::Fill)
             .push(header)
             .push(widget::divider::horizontal::default());
 
         if self.connected_device.is_some() {
             let batteries = widget::column::with_capacity(3)
                 .spacing(10)
-                .push(self.battery_row("Left", self.battery.left, None))
-                .push(self.battery_row("Right", self.battery.right, None))
-                .push(self.battery_row("Case", self.battery.case, None));
+                .push(self.battery_row("Left", self.battery.left))
+                .push(self.battery_row("Right", self.battery.right))
+                .push(self.battery_row("Case", self.battery.case));
 
             col = col
                 .push(batteries)
@@ -293,94 +285,98 @@ impl cosmic::Application for AirPodsApplet {
                 .push(widget::divider::horizontal::default());
         } else {
             col = col
-                .push(widget::text::body(
-                    "Connect your AirPods Pro 2 via Bluetooth to view battery levels and enable in-ear auto-pause.",
-                ))
+                .push(widget::text::body("AirPods are currently disconnected."))
                 .push(widget::divider::horizontal::default());
         }
 
-        if let Some(err) = &self.last_error {
-            col = col.push(widget::text::caption(format!("Last notice: {err}")));
-        }
-
-        let settings = widget::list_column()
-            .add(widget::settings::item(
-                "In-ear auto-pause",
-                widget::toggler(self.config.auto_pause_enabled).on_toggle(Message::ToggleAutoPause),
-            ))
-            .add(widget::settings::item(
-                "Hide when disconnected",
-                widget::toggler(self.config.hide_when_disconnected)
-                    .on_toggle(Message::ToggleHideWhenDisconnected),
-            ));
+        let settings = widget::list_column().add(widget::settings::item(
+            "In-ear auto-pause",
+            widget::toggler(self.config.auto_pause_enabled).on_toggle(Message::ToggleAutoPause),
+        ));
 
         col = col.push(settings);
 
-        self.core.applet.popup_container(col).into()
+        widget::container(col)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .class(cosmic::theme::Container::Background)
+            .into()
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
-        Subscription::batch(vec![
-            Subscription::run(|| {
-                cosmic::iced::stream::channel(
-                    32,
-                    |mut ui_tx: futures::channel::mpsc::Sender<Message>| async move {
-                        let (cmd_tx, cmd_rx) = mpsc::channel::<BluetoothCommand>(16);
-                        let (evt_tx, mut evt_rx) = mpsc::channel::<BluetoothEvent>(32);
+        let workers = Subscription::run(|| {
+            cosmic::iced::stream::channel(
+                64,
+                |mut ui_tx: futures::channel::mpsc::Sender<Message>| async move {
+                    let (bt_cmd_tx, bt_cmd_rx) = mpsc::channel::<BluetoothCommand>(16);
+                    let (bt_evt_tx, mut bt_evt_rx) = mpsc::channel::<BluetoothEvent>(32);
+                    let (tray_update_tx, tray_update_rx) = mpsc::channel::<TrayUpdate>(32);
+                    let (tray_action_tx, mut tray_action_rx) =
+                        mpsc::unbounded_channel::<TrayAction>();
 
-                        let _ = ui_tx.send(Message::BluetoothReady(cmd_tx)).await;
+                    let _ = ui_tx
+                        .send(Message::ChannelsReady {
+                            bt_cmd_tx,
+                            tray_update_tx,
+                        })
+                        .await;
 
-                        tokio::spawn(bluetooth::run_worker(evt_tx, cmd_rx));
+                    tokio::spawn(bluetooth::run_worker(bt_evt_tx, bt_cmd_rx));
+                    tokio::spawn(tray::run_tray_manager(tray_update_rx, tray_action_tx));
 
-                        while let Some(event) = evt_rx.recv().await {
-                            if ui_tx.send(Message::BluetoothEvent(event)).await.is_err() {
-                                break;
+                    loop {
+                        tokio::select! {
+                            maybe_bt = bt_evt_rx.recv() => {
+                                let Some(event) = maybe_bt else { break; };
+                                if ui_tx.send(Message::BluetoothEvent(event)).await.is_err() {
+                                    break;
+                                }
+                            }
+                            maybe_tray = tray_action_rx.recv() => {
+                                let Some(action) = maybe_tray else { break; };
+                                if ui_tx.send(Message::TrayAction(action)).await.is_err() {
+                                    break;
+                                }
                             }
                         }
-                    },
-                )
-            }),
-            self.core()
-                .watch_config::<Config>(Self::APP_ID)
-                .map(|update| {
-                    for err in update.errors {
-                        warn!(%err, "config watch error");
                     }
-                    Message::UpdateConfig(update.config)
-                }),
-        ])
+                },
+            )
+        });
+
+        let config_watch = self
+            .core()
+            .watch_config::<Config>(Self::APP_ID)
+            .map(|update| {
+                for err in update.errors {
+                    warn!(%err, "config watch error");
+                }
+                Message::UpdateConfig(update.config)
+            });
+
+        if self.details_window.is_some() {
+            let esc = keyboard::listen().filter_map(|event| match event {
+                keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                } => Some(Message::CloseDetailsWindow),
+                _ => None,
+            });
+            Subscription::batch(vec![workers, config_watch, esc])
+        } else {
+            Subscription::batch(vec![workers, config_watch])
+        }
     }
 
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
         match message {
-            Message::TogglePopup => {
-                return if let Some(popup_id) = self.popup.take() {
-                    destroy_popup(popup_id)
-                } else {
-                    let Some(main_id) = self.core.main_window_id() else {
-                        return Task::none();
-                    };
-                    let new_id = Id::unique();
-                    self.popup.replace(new_id);
-                    let mut popup_settings = self
-                        .core
-                        .applet
-                        .get_popup_settings(main_id, new_id, None, None, None);
-                    popup_settings.positioner.size_limits = Limits::NONE
-                        .min_width(300.0)
-                        .max_width(360.0)
-                        .min_height(160.0)
-                        .max_height(720.0);
-                    get_popup(popup_settings)
-                };
-            }
-            Message::PopupClosed(id) => {
-                if self.popup.as_ref() == Some(&id) {
-                    self.popup = None;
-                }
-            }
-            Message::BluetoothReady(cmd_tx) => {
-                self.bt_cmd_tx = Some(cmd_tx);
+            Message::ChannelsReady {
+                bt_cmd_tx,
+                tray_update_tx,
+            } => {
+                self.bt_cmd_tx = Some(bt_cmd_tx);
+                self.tray_update_tx = Some(tray_update_tx);
+                self.sync_tray();
             }
             Message::BluetoothEvent(event) => match event {
                 BluetoothEvent::Connected(device) => {
@@ -388,8 +384,8 @@ impl cosmic::Application for AirPodsApplet {
                     self.battery = BatteryInfo::default();
                     self.ear_detection = None;
                     self.noise_control = None;
-                    self.last_error = None;
                     self.auto_pause.reset();
+                    self.sync_tray();
                 }
                 BluetoothEvent::Disconnected => {
                     self.connected_device = None;
@@ -397,13 +393,18 @@ impl cosmic::Application for AirPodsApplet {
                     self.ear_detection = None;
                     self.noise_control = None;
                     self.auto_pause.reset();
+                    self.sync_tray();
+                    if let Some(id) = self.details_window.take() {
+                        return window::close(id);
+                    }
                 }
                 BluetoothEvent::Error(err) => {
-                    self.last_error = Some(err);
+                    warn!(%err, "Bluetooth worker error");
                 }
                 BluetoothEvent::Aacp(aacp_event) => match aacp_event {
                     AacpEvent::Battery(update) => {
                         self.battery.merge(update);
+                        self.sync_tray();
                     }
                     AacpEvent::EarDetection(detection) => {
                         self.ear_detection = Some(detection);
@@ -430,50 +431,68 @@ impl cosmic::Application for AirPodsApplet {
                     }
                     AacpEvent::NoiseControl(mode) => {
                         self.noise_control = Some(mode);
+                        self.sync_tray();
                     }
                     AacpEvent::AllowOffOption(allow) => {
                         self.allow_off_option = allow;
+                        self.sync_tray();
                     }
                 },
             },
+            Message::TrayAction(action) => match action {
+                TrayAction::ToggleWindow => return self.open_or_close_details_window(),
+                TrayAction::SetNoiseControl(mode) => return self.set_noise_control(mode),
+                TrayAction::ToggleAutoPause(enabled) => {
+                    self.config.auto_pause_enabled = enabled;
+                    if !enabled {
+                        self.auto_pause.take_paused_players();
+                    }
+                    self.save_config();
+                    self.sync_tray();
+                }
+                TrayAction::Quit => {
+                    if let Some(tx) = &self.tray_update_tx {
+                        let tx = tx.clone();
+                        return Task::perform(
+                            async move {
+                                let _ = tx.send(TrayUpdate::Shutdown).await;
+                            },
+                            |()| cosmic::Action::None,
+                        )
+                        .chain(cosmic::iced::exit());
+                    }
+                    return cosmic::iced::exit();
+                }
+            },
             Message::PlayersPaused(players) => {
-                debug!(count = players.len(), "recorded players paused by applet");
+                debug!(count = players.len(), "recorded players paused by daemon");
                 self.auto_pause.record_paused_players(players);
             }
-            Message::SetNoiseControl(mode) => {
-                if let Some(tx) = &self.bt_cmd_tx {
-                    let tx = tx.clone();
-                    self.noise_control = Some(mode);
-                    return Task::perform(
-                        async move {
-                            if let Err(err) = tx.send(BluetoothCommand::SetNoiseControl(mode)).await
-                            {
-                                warn!(%err, "failed to send noise control command");
-                            }
-                        },
-                        |()| cosmic::Action::None,
-                    );
-                }
-            }
+            Message::SetNoiseControl(mode) => return self.set_noise_control(mode),
             Message::ToggleAutoPause(enabled) => {
                 self.config.auto_pause_enabled = enabled;
                 if !enabled {
                     self.auto_pause.take_paused_players();
                 }
                 self.save_config();
-            }
-            Message::ToggleHideWhenDisconnected(hide) => {
-                self.config.hide_when_disconnected = hide;
-                self.save_config();
+                self.sync_tray();
             }
             Message::UpdateConfig(config) => {
                 self.config = config;
+                self.sync_tray();
+            }
+            Message::WindowClosed(id) => {
+                if self.details_window == Some(id) {
+                    self.details_window = None;
+                }
+                return window::close(id);
+            }
+            Message::CloseDetailsWindow => {
+                if let Some(id) = self.details_window.take() {
+                    return window::close(id);
+                }
             }
         }
         Task::none()
-    }
-
-    fn style(&self) -> Option<cosmic::iced::theme::Style> {
-        Some(cosmic::applet::style())
     }
 }

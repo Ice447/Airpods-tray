@@ -5,6 +5,7 @@ mod bluetooth;
 mod config;
 mod media;
 mod protocol;
+mod tray;
 
 fn main() -> cosmic::iced::Result {
     tracing_subscriber::fmt()
@@ -14,5 +15,10 @@ fn main() -> cosmic::iced::Result {
         )
         .init();
 
-    cosmic::applet::run::<app::AirPodsApplet>(())
+    let settings = cosmic::app::Settings::default()
+        .no_main_window(true)
+        .exit_on_close(false)
+        .is_daemon(true);
+
+    cosmic::app::run::<app::AirPodsDaemon>(settings, ())
 }
