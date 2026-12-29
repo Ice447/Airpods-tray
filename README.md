@@ -3,7 +3,7 @@
 A lightweight background AirPods tray indicator for Linux desktops with system tray support.
 
 > [!NOTE]
-> **AI Disclaimer:** This project (code, install script, and documentation) was created with the assistance of AI. It was tested on Fedora Linux (COSMIC) with AirPods Pro 2 and is provided **as-is** without warranty under the GPL-3.0-only license. Please review any system configuration changes before applying them.
+> **AI Disclaimer:** This project (code, packaging, and documentation) was created with the assistance of AI. It was tested on Fedora Linux (COSMIC) with AirPods Pro 2 and is provided **as-is** without warranty under the GPL-3.0-only license. Please review any system configuration changes before applying them.
 
 ---
 
@@ -35,21 +35,38 @@ Only **AirPods Pro 2** has been tested directly. Other models are currently **un
 
 ---
 
-## Installation
+## Build & Install (RPM)
 
 ### 1. Prerequisites
 
-- **Fedora:**
-  ```bash
-  sudo dnf install rust cargo gcc
-  ```
-- **Pop!_OS / Ubuntu / Debian:**
-  ```bash
-  sudo apt install gcc
-  # Install Rust via https://rustup.rs/
-  ```
+```bash
+sudo dnf install rust cargo gcc
+cargo install cargo-generate-rpm
+```
 
-### 2. Bluetooth Setup
+### 2. Build & Install the RPM
+
+```bash
+cargo build --release
+cargo generate-rpm
+sudo dnf install ./target/generate-rpm/cosmic-airpods-*.rpm
+```
+
+Autostart is registered via `/etc/xdg/autostart/` and can be managed or disabled anytime in your desktop environment's Startup Applications settings.
+
+### Uninstall
+
+```bash
+sudo dnf remove cosmic-airpods
+```
+
+---
+
+## System Configuration (Manual)
+
+The RPM package intentionally does not modify Bluetooth or WirePlumber configurations.
+
+### 1. Bluetooth Vendor ID (required)
 
 Add or uncomment the following line under `[General]` in `/etc/bluetooth/main.conf`:
 
@@ -64,22 +81,20 @@ Then restart Bluetooth and **re-pair** your AirPods:
 sudo systemctl restart bluetooth
 ```
 
-### 3. Install
+### 2. WirePlumber AVRCP Play/Pause (optional)
 
-```bash
-./install.sh
+Create `~/.config/wireplumber/wireplumber.conf.d/51-bluez-avrcp.conf`:
+
+```spa-json
+monitor.bluez.properties = {
+  bluez5.dummy-avrcp-player = true
+}
 ```
 
-The script builds and installs the app, adds it to your desktop autostart (`~/.config/autostart/`), and starts it in the background. You can manage or disable autostart anytime in your desktop environment's Startup Applications settings.
-
-The script does not run `sudo` or modify `/etc/bluetooth/main.conf`.
-
-Useful options:
+Then restart WirePlumber:
 
 ```bash
-./install.sh --skip-wireplumber   # Skip optional WirePlumber AVRCP setup
-./install.sh --no-autostart       # Install without adding autostart or launching now
-./install.sh --uninstall          # Remove the app and autostart entry
+systemctl --user restart wireplumber
 ```
 
 ---

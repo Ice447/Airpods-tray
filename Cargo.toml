@@ -3,8 +3,8 @@ name = "cosmic-airpods"
 version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Lightweight background daemon and menu-only system tray indicator for Apple AirPods Pro 2 on COSMIC desktop"
-keywords = ["cosmic", "airpods", "bluetooth", "aacp", "tray"]
+description = "Lightweight background daemon and menu-only system tray indicator for Apple AirPods Pro 2 on Linux desktops"
+keywords = ["airpods", "bluetooth", "aacp", "tray", "linux"]
 categories = ["hardware-support"]
 
 [dependencies]
@@ -20,3 +20,16 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 opt-level = "s"
 lto = "thin"
 strip = true
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/cosmic-airpods", dest = "/usr/bin/cosmic-airpods", mode = "0755" },
+    { source = "resources/io.github.ice.CosmicAirpods.desktop", dest = "/usr/share/applications/io.github.ice.CosmicAirpods.desktop", mode = "0644" },
+    { source = "resources/icons/io.github.ice.CosmicAirpods.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.ice.CosmicAirpods.svg", mode = "0644" },
+    { source = "resources/io.github.ice.CosmicAirpods.autostart.desktop", dest = "/etc/xdg/autostart/io.github.ice.CosmicAirpods.desktop", mode = "0644", config = "noreplace" },
+    { source = "LICENSE", dest = "/usr/share/licenses/cosmic-airpods/LICENSE", mode = "0644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/cosmic-airpods/README.md", mode = "0644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+bluez = "*"
