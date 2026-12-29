@@ -1,5 +1,10 @@
 # cosmic-airpods
 
+[![Release](https://img.shields.io/github/v/release/Ice447/Airpods-Applet?include_prereleases&label=Release&color=007ec6)](https://github.com/Ice447/Airpods-Applet/releases)
+![Linux](https://img.shields.io/badge/Linux-Desktop-3ddc84?logo=linux&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-2024-ce422b?logo=rust&logoColor=white)
+[![License](https://img.shields.io/badge/License-GPL--3.0-7f52ff)](LICENSE)
+
 A lightweight background AirPods tray indicator for Linux desktops with system tray support.
 
 > [!NOTE]
