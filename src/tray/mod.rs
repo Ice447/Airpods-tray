@@ -2,12 +2,14 @@
 //! Dynamic menu-only StatusNotifierItem tray integration using `ksni`.
 //!
 //! Sets `MENU_ON_ACTIVATE = true` (`ItemIsMenu = true`) so left-click opens
-//! the compact, panel-anchored COSMIC Status Area menu directly. When AirPods
-//! disconnect, the tray handle is shut down so the panel uses zero pixels.
+//! the compact, panel-anchored COSMIC Status Area menu directly. Uses a
+//! COSMIC-style monochrome symbolic SVG path so the Status Area automatically
+//! tints the icon to match the active Dark/Light panel theme.
 
 pub mod icon;
 
 use crate::protocol::aacp::{BatteryInfo, ComponentBattery, EarDetection, NoiseControlMode};
+use icon::IconCache;
 use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem};
 use ksni::{Handle, MenuItem, Status, ToolTip, Tray, TrayMethods};
 use tokio::sync::mpsc;
@@ -75,6 +77,7 @@ pub enum TrayAction {
 
 struct AirPodsTray {
     snapshot: TraySnapshot,
+    icon_path: String,
     action_tx: mpsc::UnboundedSender<TrayAction>,
 }
 
@@ -95,11 +98,12 @@ impl Tray for AirPodsTray {
         self.snapshot.device_name.clone()
     }
 
+    fn icon_name(&self) -> String {
+        self.icon_path.clone()
+    }
+
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        vec![icon::render_battery_icon(
-            self.snapshot.battery.panel_percentage(),
-            self.snapshot.any_bud_charging(),
-        )]
+        Vec::new()
     }
 
     fn tool_tip(&self) -> ToolTip {
@@ -205,21 +209,31 @@ pub async fn run_tray_manager(
     mut update_rx: mpsc::Receiver<TrayUpdate>,
     action_tx: mpsc::UnboundedSender<TrayAction>,
 ) {
+    let icon_cache = IconCache::new();
     let mut handle: Option<Handle<AirPodsTray>> = None;
 
     while let Some(update) = update_rx.recv().await {
         match update {
             TrayUpdate::Active(snapshot) => {
+                let icon_path = icon_cache
+                    .ensure_icon(
+                        snapshot.battery.panel_percentage(),
+                        snapshot.any_bud_charging(),
+                    )
+                    .unwrap_or_default();
+
                 if let Some(existing) = &handle {
                     let snap = snapshot;
                     let _ = existing
                         .update(move |tray: &mut AirPodsTray| {
                             tray.snapshot = snap;
+                            tray.icon_path = icon_path;
                         })
                         .await;
                 } else {
                     let tray = AirPodsTray {
                         snapshot,
+                        icon_path,
                         action_tx: action_tx.clone(),
                     };
                     match tray.spawn().await {
@@ -251,4 +265,5 @@ pub async fn run_tray_manager(
     if let Some(existing) = handle.take() {
         let _ = existing.shutdown().await;
     }
+    icon_cache.cleanup();
 }

@@ -11,6 +11,10 @@ use crate::config::Config;
 use crate::media::{AutoPauseState, MediaAction};
 use crate::protocol::aacp::{AacpEvent, BatteryInfo, EarDetection, NoiseControlMode};
 use crate::tray::{TrayAction, TraySnapshot, TrayUpdate};
+use std::env;
+use std::fs::{File, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::path::PathBuf;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
@@ -61,6 +65,54 @@ impl DaemonState {
     }
 }
 
+/// Acquires an exclusive non-blocking flock so two daemon instances never
+/// compete for the AirPods L2CAP channel (`PSM 0x1001`) or register duplicate
+/// tray icons.
+fn acquire_instance_lock() -> Option<File> {
+    let base = env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            // SAFETY: `getuid` has no preconditions and cannot fail.
+            let uid = unsafe { libc::getuid() };
+            PathBuf::from(format!("/tmp/cosmic-airpods-{uid}"))
+        });
+
+    if let Err(err) = std::fs::create_dir_all(&base) {
+        warn!(%err, dir = %base.display(), "failed to ensure runtime dir for lock file");
+        return None;
+    }
+
+    let lock_path = base.join("cosmic-airpods.lock");
+    let file = match OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+    {
+        Ok(f) => f,
+        Err(err) => {
+            warn!(%err, path = %lock_path.display(), "failed to open lock file");
+            return None;
+        }
+    };
+
+    // SAFETY: `file` is a valid open descriptor owned by this process.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        Some(file)
+    } else {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            None
+        } else {
+            warn!(%err, path = %lock_path.display(), "flock failed unexpectedly");
+            Some(file)
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -69,6 +121,11 @@ async fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+
+    let Some(_instance_lock) = acquire_instance_lock() else {
+        warn!("another cosmic-airpods instance is already running; exiting");
+        return;
+    };
 
     info!("starting cosmic-airpods background daemon");
 

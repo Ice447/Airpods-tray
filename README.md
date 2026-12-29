@@ -9,7 +9,8 @@ When your AirPods are **disconnected**, the tray icon unregisters completely so 
 ## Features
 
 - **Zero-Pixel Disconnect:** Runs as a headless `systemd --user` service. Registers its StatusNotifierItem tray icon only while AirPods are connected and unregisters it immediately on disconnect.
-- **Crisp Battery Tray Icon:** Renders a 64×64 ARGB32 battery percentage with a high-contrast dark outline and bottom battery bar (green > 30%, amber 16–30%, red ≤ 15%, cyan when charging). No external font or image libraries required.
+- **COSMIC-Style Symbolic Tray Icon:** Generates a crisp monochrome `24x24` vector SVG (rounded geometric digits, subtle rounded pill bar, and minimal charging bolt) written atomically to `$XDG_RUNTIME_DIR/cosmic-airpods/icons/`. COSMIC's Status Area tints it automatically to match your Dark/Light theme.
+- **Single-Instance Guard:** Uses an exclusive non-blocking `flock` in `$XDG_RUNTIME_DIR/cosmic-airpods.lock` so duplicate instances cannot race for Bluetooth L2CAP `PSM 0x1001`.
 - **Compact Panel-Anchored Menu (`MENU_ON_ACTIVATE = true` / `ItemIsMenu = true`):**
   - Opens directly on **left-click** (and right-click) — no tiled/fullscreen window.
   - Device name + ear-detection status (*Both in ear*, *One in ear*, *Out of ear*).
@@ -122,7 +123,7 @@ src/
 ├── config.rs            # Minimal XDG key-value config ($XDG_CONFIG_HOME/cosmic-airpods/config)
 ├── tray/
 │   ├── mod.rs           # Menu-only ksni StatusNotifierItem (ItemIsMenu = true)
-│   └── icon.rs          # Pure 64x64 ARGB32 battery icon renderer + unit tests
+│   └── icon.rs          # COSMIC-style symbolic SVG generator & runtime IconCache + unit tests
 ├── protocol/
 │   └── aacp.rs          # Pure, bounds-checked AACP encoder/decoder + unit tests
 ├── bluetooth/
