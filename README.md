@@ -81,7 +81,23 @@ monitor.bluez.properties = {
 
 ---
 
-## Build, Test & Install
+## Quick Install
+
+Use the included install script (does **not** run `sudo` or edit `/etc/bluetooth/main.conf` automatically):
+
+```bash
+./install.sh
+```
+
+Useful flags:
+
+```bash
+./install.sh --skip-wireplumber   # Do not install/restart 51-bluez-avrcp.conf
+./install.sh --no-service         # Install files without enabling/starting systemd service
+./install.sh --uninstall          # Stop/disable service and remove installed files
+```
+
+Alternatively, you can use `just`:
 
 ```bash
 # Format check, clippy (-D warnings), and unit tests
@@ -141,6 +157,14 @@ resources/
 
 - **Case battery visibility:** Due to Apple AirPods hardware behavior, the charging case battery level is only broadcast while at least one AirPod is inside the case or the lid is open. The daemon retains the last known case level until updated.
 - **Exclusive L2CAP channel:** Only one process can hold the AirPods AACP L2CAP channel (`PSM 0x1001`) at a time. Do not run LibrePods and `cosmic-airpods` simultaneously against the same AirPods.
+
+---
+
+## AI Disclaimer
+
+This project — including the Rust source code, install script, systemd unit, and documentation — was created with the assistance of AI. It was built, linted, unit-tested, and verified locally on **Fedora Linux 45 (COSMIC)** with **Apple AirPods Pro 2**.
+
+Please review the code and any configuration changes (especially the optional WirePlumber drop-in and the manual BlueZ `/etc/bluetooth/main.conf` adjustment) before running them on your own system. The software is provided **"as is"** without warranty of any kind under the terms of the GPL-3.0-only license.
 
 ---
 
