@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=AirPods
+Comment=Show AirPods Pro 2 battery levels, noise control, and in-ear auto-pause in the COSMIC panel
+Type=Application
+Icon=io.github.ice.CosmicAppletAirpods-symbolic
+Exec=cosmic-applet-airpods
+Terminal=false
+StartupNotify=false
+Categories=COSMIC;Audio;Utility;
+Keywords=COSMIC;AirPods;Bluetooth;Battery;Headphones;
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicHoverPopup=End
+X-OverflowPriority=1
