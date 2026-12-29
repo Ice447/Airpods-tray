@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Dynamic StatusNotifierItem tray integration using `ksni`.
+//! Dynamic menu-only StatusNotifierItem tray integration using `ksni`.
 //!
-//! When AirPods disconnect, the tray handle is shut down completely so the
-//! COSMIC panel Status Area allocates zero pixels.
+//! Sets `MENU_ON_ACTIVATE = true` (`ItemIsMenu = true`) so left-click opens
+//! the compact, panel-anchored COSMIC Status Area menu directly. When AirPods
+//! disconnect, the tray handle is shut down so the panel uses zero pixels.
 
 pub mod icon;
 
-use crate::protocol::aacp::{BatteryInfo, ComponentBattery, NoiseControlMode};
+use crate::protocol::aacp::{BatteryInfo, ComponentBattery, EarDetection, NoiseControlMode};
 use ksni::menu::{CheckmarkItem, RadioGroup, RadioItem, StandardItem};
 use ksni::{Handle, MenuItem, Status, ToolTip, Tray, TrayMethods};
 use tokio::sync::mpsc;
@@ -17,27 +18,37 @@ use tracing::{info, warn};
 pub struct TraySnapshot {
     pub device_name: String,
     pub battery: BatteryInfo,
+    pub ear_detection: Option<EarDetection>,
     pub noise_control: Option<NoiseControlMode>,
     pub allow_off_option: bool,
     pub auto_pause_enabled: bool,
 }
 
 impl TraySnapshot {
-    fn summary_line(&self) -> String {
-        let fmt_part = |reading: Option<ComponentBattery>| match reading
-            .and_then(ComponentBattery::available_level)
-        {
+    fn format_battery(reading: Option<ComponentBattery>) -> String {
+        match reading.and_then(ComponentBattery::available_level) {
             Some(lvl) if reading.is_some_and(|r| r.state.is_charging()) => format!("{lvl}% ⚡"),
             Some(lvl) => format!("{lvl}%"),
             None => "—".to_owned(),
-        };
+        }
+    }
 
+    fn summary_line(&self) -> String {
         format!(
             "L: {} · R: {} · Case: {}",
-            fmt_part(self.battery.left),
-            fmt_part(self.battery.right),
-            fmt_part(self.battery.case),
+            Self::format_battery(self.battery.left),
+            Self::format_battery(self.battery.right),
+            Self::format_battery(self.battery.case),
         )
+    }
+
+    fn header_line(&self) -> String {
+        match self.ear_detection.map(EarDetection::in_ear_count) {
+            Some(2) => format!("{} (Both in ear)", self.device_name),
+            Some(1) => format!("{} (One in ear)", self.device_name),
+            Some(_) => format!("{} (Out of ear)", self.device_name),
+            None => self.device_name.clone(),
+        }
     }
 
     fn any_bud_charging(&self) -> bool {
@@ -54,10 +65,9 @@ pub enum TrayUpdate {
     Shutdown,
 }
 
-/// User actions emitted by left-click or right-click menu interactions.
+/// User actions emitted by menu interactions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayAction {
-    ToggleWindow,
     SetNoiseControl(NoiseControlMode),
     ToggleAutoPause(bool),
     Quit,
@@ -69,6 +79,10 @@ struct AirPodsTray {
 }
 
 impl Tray for AirPodsTray {
+    /// Exposes `ItemIsMenu = true` and omits `Activate` so left-click opens
+    /// the compact panel-anchored menu immediately.
+    const MENU_ON_ACTIVATE: bool = true;
+
     fn id(&self) -> String {
         "io.github.ice.CosmicAirpods".to_owned()
     }
@@ -90,14 +104,10 @@ impl Tray for AirPodsTray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: self.snapshot.device_name.clone(),
+            title: self.snapshot.header_line(),
             description: self.snapshot.summary_line(),
             ..Default::default()
         }
-    }
-
-    fn activate(&mut self, _x: i32, _y: i32) {
-        let _ = self.action_tx.send(TrayAction::ToggleWindow);
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -122,20 +132,36 @@ impl Tray for AirPodsTray {
 
         vec![
             StandardItem {
+                label: self.snapshot.header_line(),
+                enabled: false,
+                ..Default::default()
+            }
+            .into(),
+            MenuItem::Separator,
+            StandardItem {
                 label: format!(
-                    "{} — {}",
-                    self.snapshot.device_name,
-                    self.snapshot.summary_line()
+                    "Left: {}",
+                    TraySnapshot::format_battery(self.snapshot.battery.left)
                 ),
                 enabled: false,
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Show Details".to_owned(),
-                activate: Box::new(|tray: &mut Self| {
-                    let _ = tray.action_tx.send(TrayAction::ToggleWindow);
-                }),
+                label: format!(
+                    "Right: {}",
+                    TraySnapshot::format_battery(self.snapshot.battery.right)
+                ),
+                enabled: false,
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: format!(
+                    "Case: {}",
+                    TraySnapshot::format_battery(self.snapshot.battery.case)
+                ),
+                enabled: false,
                 ..Default::default()
             }
             .into(),

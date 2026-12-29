@@ -1,9 +1,9 @@
 [package]
 name = "cosmic-airpods"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Background daemon and dynamic system tray indicator for Apple AirPods Pro 2 on COSMIC desktop"
+description = "Lightweight background daemon and menu-only system tray indicator for Apple AirPods Pro 2 on COSMIC desktop"
 keywords = ["cosmic", "airpods", "bluetooth", "aacp", "tray"]
 categories = ["hardware-support"]
 
@@ -11,22 +11,10 @@ categories = ["hardware-support"]
 futures-util = "0.3"
 ksni = { version = "0.3", features = ["tokio"] }
 libc = "0.2"
-serde = { version = "1.0", features = ["derive"] }
-thiserror = "2.0"
-tokio = { version = "1.50", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.50", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
-
-[dependencies.libcosmic]
-git = "https://github.com/pop-os/libcosmic.git"
-features = [
-    "dbus-config",
-    "multi-window",
-    "tokio",
-    "wayland",
-    "winit",
-]
 
 [profile.release]
 opt-level = "s"

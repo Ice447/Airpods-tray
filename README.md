@@ -1,28 +1,28 @@
 # cosmic-airpods
 
-A lightweight **background daemon with a dynamic System Tray indicator** for **Apple AirPods Pro 2** on the **COSMIC™ desktop** (and any Wayland desktop supporting StatusNotifierItem), written in Rust with `libcosmic` and `ksni`.
+A lightweight, pure-Tokio **background daemon with a menu-only System Tray indicator** for **Apple AirPods Pro 2** on the **COSMIC™ desktop** (and any Wayland desktop supporting StatusNotifierItem), written in Rust with `ksni` and `zbus`.
 
-When your AirPods are **disconnected**, the tray icon unregisters completely so the panel uses **0 pixels** — no hidden placeholder, no blocked spacing. When they connect, the tray icon displays the active battery percentage (with a colored battery bar), and clicking it opens a native COSMIC details window showing **Left**, **Right**, and **Case** levels, **Noise Control**, and **In-ear auto-pause**.
+When your AirPods are **disconnected**, the tray icon unregisters completely so the panel uses **0 pixels** — no hidden placeholder, no blocked spacing. When they connect, the tray icon displays the active battery percentage (with a colored battery bar), and **left-click or right-click** opens a compact, panel-anchored menu directly in the Status Area with **Left**, **Right**, and **Case** battery levels, **Noise Control**, and **In-ear auto-pause**.
 
 ---
 
 ## Features
 
-- **Zero-Pixel Disconnect:** Runs as a headless background daemon (`systemd --user` service). Registers its StatusNotifierItem tray icon only while AirPods are connected and unregisters it immediately on disconnect.
+- **Zero-Pixel Disconnect:** Runs as a headless `systemd --user` service. Registers its StatusNotifierItem tray icon only while AirPods are connected and unregisters it immediately on disconnect.
 - **Crisp Battery Tray Icon:** Renders a 64×64 ARGB32 battery percentage with a high-contrast dark outline and bottom battery bar (green > 30%, amber 16–30%, red ≤ 15%, cyan when charging). No external font or image libraries required.
-- **Left-Click Details Window (`libcosmic`):**
-  - Separate battery bars and percentages for **Left**, **Right**, and **Case** (with `⚡` charging indicator).
-  - Ear-detection status summary (*Both AirPods in ear*, *One AirPod in ear*, *Out of ear*).
-  - **Noise Control** mode switcher (*Off*, *Transparency*, *Adaptive*, *ANC*).
-  - Persistent **In-ear auto-pause** toggle stored via `cosmic-config`.
-  - Closes cleanly on `Escape` or window close without stopping the background daemon.
-- **Right-Click Tray Menu:** Quick battery summary, *Show Details*, Noise Control radio selector, *In-Ear Auto-Pause* checkmark, and *Quit*.
+- **Compact Panel-Anchored Menu (`MENU_ON_ACTIVATE = true` / `ItemIsMenu = true`):**
+  - Opens directly on **left-click** (and right-click) — no tiled/fullscreen window.
+  - Device name + ear-detection status (*Both in ear*, *One in ear*, *Out of ear*).
+  - Separate **Left**, **Right**, and **Case** battery rows (with `⚡` charging indicator).
+  - **Noise Control** radio switcher (*Off*, *Transparency*, *Adaptive*, *ANC*).
+  - Persistent **In-Ear Auto-Pause** toggle stored in `$XDG_CONFIG_HOME/cosmic-airpods/config`.
+  - Clean *Quit* action.
 - **Smart Auto-Pause / Auto-Resume:**
   - Uses AACP ear-detection notifications over Bluetooth L2CAP (`PSM 0x1001`).
   - Pauses only currently playing MPRIS media players on bud removal, and resumes only those players on reinsertion.
   - Ignores the initial ear-detection snapshot right after connecting.
 - **AVRCP Play/Pause via WirePlumber:** Includes a WirePlumber 0.5+ drop-in config enabling `bluez5.dummy-avrcp-player` so hardware stem/AVRCP play/pause events integrate cleanly.
-- **Zero C Bluetooth Header Dependency:** Uses BlueZ over D-Bus (`zbus`) for discovery and a native Linux `AF_BLUETOOTH` `SOCK_SEQPACKET` L2CAP socket via `libc`.
+- **Tiny Footprint & Zero GUI Toolkit Dependencies:** Pure Tokio + `ksni` + `zbus` + `libc` (no `libcosmic`, no Wayland/font/image dev headers, no C BlueZ headers).
 
 ---
 
@@ -31,17 +31,13 @@ When your AirPods are **disconnected**, the tray icon unregisters completely so 
 ### Fedora (COSMIC)
 
 ```bash
-sudo dnf install rust cargo rustfmt clippy just gcc \
-  wayland-devel libxkbcommon-devel dbus-devel \
-  fontconfig-devel freetype-devel expat-devel
+sudo dnf install rust cargo rustfmt clippy just gcc
 ```
 
 ### Pop!_OS / Ubuntu / Debian
 
 ```bash
-sudo apt install just gcc pkg-config \
-  libwayland-dev libxkbcommon-dev libdbus-1-dev \
-  libfontconfig-dev libfreetype-dev libexpat1-dev
+sudo apt install just gcc
 # Rust toolchain via https://rustup.rs/
 ```
 
@@ -122,11 +118,10 @@ RUST_LOG=cosmic_airpods=debug cosmic-airpods
 
 ```text
 src/
-├── main.rs              # Tracing initialization & headless cosmic::app::run daemon
-├── app.rs               # Event loop, tray/BT/MPRIS wiring, on-demand details window
-├── config.rs            # Persistent cosmic-config settings
+├── main.rs              # Pure Tokio daemon loop, signal handling & worker wiring
+├── config.rs            # Minimal XDG key-value config ($XDG_CONFIG_HOME/cosmic-airpods/config)
 ├── tray/
-│   ├── mod.rs           # Dynamic ksni StatusNotifierItem lifecycle & right-click menu
+│   ├── mod.rs           # Menu-only ksni StatusNotifierItem (ItemIsMenu = true)
 │   └── icon.rs          # Pure 64x64 ARGB32 battery icon renderer + unit tests
 ├── protocol/
 │   └── aacp.rs          # Pure, bounds-checked AACP encoder/decoder + unit tests
