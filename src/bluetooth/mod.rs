@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BlueZ D-Bus discovery and asynchronous Linux L2CAP (`PSM 0x1001`) transport
 //! for Apple AirPods Pro 2.
 

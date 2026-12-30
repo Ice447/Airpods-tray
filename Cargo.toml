@@ -2,7 +2,7 @@
 name = "cosmic-airpods"
 version = "0.3.0"
 edition = "2024"
-license = "GPL-3.0-only"
+license = "GPL-3.0-or-later"
 description = "Lightweight background daemon and menu-only system tray indicator for Apple AirPods Pro 2 on Linux desktops"
 keywords = ["airpods", "bluetooth", "aacp", "tray", "linux"]
 categories = ["hardware-support"]

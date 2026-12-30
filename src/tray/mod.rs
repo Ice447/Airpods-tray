@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Dynamic menu-only StatusNotifierItem tray integration using `ksni`.
 //!
 //! Sets `MENU_ON_ACTIVATE = true` (`ItemIsMenu = true`) so left-click opens

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure in-ear auto-pause state machine and D-Bus MPRIS media controller.
 
 use crate::protocol::aacp::EarDetection;

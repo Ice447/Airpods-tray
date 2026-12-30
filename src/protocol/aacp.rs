@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure, IO-free implementation of the Apple Accessory Control Protocol (AACP)
 //! subset needed for AirPods Pro 2 battery reporting, ear detection, and noise control.
 //!
